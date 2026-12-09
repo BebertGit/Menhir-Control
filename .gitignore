@@ -1,0 +1,13 @@
+# TouchDesigner autosaves and backups
+Backup/
+*.toe.*
+CrashAutoSave*
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.claude/
+
+# Exported builds
+*.zip

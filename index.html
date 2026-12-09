@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <title>Menhirs | Control</title>
+    <script>try{if(localStorage.getItem("theme")==="medieval")document.documentElement.classList.add("theme-medieval")}catch(e){}</script>
+    <link rel="stylesheet" href="css/core.css">
+    <link rel="stylesheet" href="css/theme-classic.css">
+    <link rel="stylesheet" href="css/theme-medieval.css">
+    <link rel="stylesheet" href="css/dashboard.css">
+</head>
+<body>
+
+<header class="header">
+    <a href="#m1" class="logo">MENHIRS<span class="logo-dot"></span></a>
+    <!-- Top nav on desktop, bottom tab bar on phones -->
+    <nav class="nav" id="nav" aria-label="Menhirs"></nav>
+    <div class="header-end">
+        <span class="tag osc-status" id="osc-status" title="OSC is not connected yet">OSC · off</span>
+        <button type="button" class="icon-btn" data-theme-toggle><span aria-hidden="true">⚔</span></button>
+    </div>
+</header>
+
+<main class="dash">
+    <!-- One page per monolith, built by js/app.js -->
+    <div class="pages" id="pages"></div>
+
+    <details class="panel log-panel" id="log-panel">
+        <summary class="log-head">
+            <span class="eyebrow">Outgoing OSC <span id="log-count"></span></span>
+            <button type="button" class="btn btn-secondary btn-sm" id="log-clear">Clear</button>
+        </summary>
+        <ol class="osc-log" id="osc-log" aria-live="off"></ol>
+    </details>
+</main>
+
+<script src="js/theme-toggle.js"></script>
+<script src="js/osc.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

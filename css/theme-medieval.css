@@ -1,0 +1,237 @@
+/* ==========================================================================
+   Theme: Medieval — pixel RPG
+   Inspired by 90s first-person dungeon RPGs: a pixel stone wall, flat stone
+   panels with pixel bevel frames, gold titles, torch red labels, terminal text.
+   Active when <html> has the class .theme-medieval (see js/theme-toggle.js).
+   Pixel frames and the wall are tiny PNGs in ../assets/medieval/, blown up
+   with hard edges; tools/ has the scripts that draw them.
+   ========================================================================== */
+@import url('https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;500;700&family=VT323&display=swap');
+
+html.theme-medieval {
+    /* Colour: torch-lit stone */
+    --color-bg: #1b1814;               /* dark stone */
+    --color-bg-alt: rgba(10, 8, 6, 0.55);
+    --color-surface: #0e0c0a;          /* dungeon black, behind media */
+    --color-text: #ecdcb2;             /* parchment */
+    --color-text-soft: #c4b088;
+    --color-text-muted: #8e7c5b;
+    --color-heading: #e2b04a;          /* gold */
+    --color-label: #d9603f;            /* torch red */
+    --color-accent: #e2b04a;
+    --color-accent-2: #d9603f;
+    --color-accent-2-strong: #d9603f;
+    --color-border: #4a3d2b;
+    --color-border-strong: #8a6d3b;
+    --color-selection-bg: #e2b04a;
+    --color-selection-text: #000;
+
+    --gold-dark: #8a6a2c;
+    --red: #7c2215;
+    --red-light: #a33520;
+    --bevel-light: #7a6646;
+    --bevel-dark: #120e0a;
+    --stone: #3b3125;
+    --stone-hover: #4a3e2e;
+    --panel: #2a231b;
+
+    /* Type */
+    --font-body: 'VT323', 'Pixelify Sans', monospace;   /* terminal text */
+    --font-display: 'Pixelify Sans', monospace;          /* clear pixel titles */
+    --font-ui: 'Pixelify Sans', monospace;
+    --display-weight: 700;
+    --text-base-size: 20px;            /* VT323 runs small */
+    --line-height-body: 1.35;
+    --text-xs: 0.7rem;
+    --text-sm: 0.8rem;
+    --text-sm-body: 1.05rem;
+    --text-lg: 1rem;
+    --text-lead: 1.4rem;
+    --heading-shadow: 2px 2px 0 #000, 0 0 12px rgba(226, 176, 74, 0.25);
+    --label-shadow: 1px 1px 0 #000;
+    --underline-size: 2px;
+
+    /* Shape: no rounding, chunky pixels */
+    --radius: 0px;
+    --radius-sm: 0px;
+    --dot-radius: 0;
+    --rule: 3px double var(--gold-dark);
+    --list-rule: 1px dashed var(--color-border);
+    --list-marker: "• ";
+    --focus-ring: 2px dashed var(--color-accent);
+
+    /* Motion: snappy, in visible steps */
+    --motion-fast: 0.15s steps(2);
+    --motion-slow: 0.3s steps(6);
+    --motion-zoom: 0.4s steps(4);
+
+    /* Background: 64x64 pixel stone tile at 4x, torch vignette on top */
+    --bg-texture:
+        radial-gradient(ellipse at 50% 35%, transparent 40%, rgba(0, 0, 0, 0.6) 100%),
+        url("../assets/medieval/stone.png");
+    --bg-texture-size: 100% 100%, 256px 256px;
+    --bg-texture-opacity: 1;
+
+    /* Components (all flat colours, no gradients) */
+    --header-bg: #1f1a15;
+    --header-border: 3px solid var(--gold-dark);
+    --header-shadow: 0 2px 0 #000, 0 6px 14px rgba(0, 0, 0, 0.6);
+    --header-blur: none;
+    --footer-bg: #14110d;
+
+    --btn-weight: 700;
+    --btn-radius: 0;
+    --btn-border-width: 3px;
+    --btn-primary-bg: var(--red);
+    --btn-primary-text: #fff1c4;
+    --btn-primary-border: #c75a3f #3d0e07 #3d0e07 #c75a3f;
+    --btn-primary-bg-hover: var(--red-light);
+    --btn-primary-border-hover: #e07a5c #3d0e07 #3d0e07 #e07a5c;
+    --btn-primary-text-hover: #fff;
+    --btn-secondary-bg: var(--stone);
+    --btn-secondary-text: var(--color-accent);
+    --btn-secondary-border: var(--bevel-light) var(--bevel-dark) var(--bevel-dark) var(--bevel-light);
+    --btn-secondary-bg-hover: var(--stone-hover);
+    --btn-secondary-text-hover: #fff1c4;
+    --btn-secondary-border-hover: #a08558 var(--bevel-dark) var(--bevel-dark) #a08558;
+
+    --tag-text: var(--color-accent);
+    --tag-bg: rgba(10, 8, 6, 0.9);
+    --tag-border: 1px solid var(--gold-dark);
+
+    --card-hover-shift: none;
+
+    /* CRT scanlines + dark tint over media, lighter on hover */
+    --media-overlay: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.35) 0 1px, transparent 1px 3px), rgba(60, 40, 20, 0.35);
+    --media-overlay-blend: normal;
+    --media-overlay-opacity: 1;
+    --media-overlay-opacity-hover: 0.35;
+
+    /* Pixel cursor: small gold arrow */
+    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='24' shape-rendering='crispEdges'%3E%3Cpath d='M2 2V18L6 14L9 21L12 20L9 13L14 13Z' fill='%23e2b04a' stroke='%23000' stroke-width='2'/%3E%3C/svg%3E") 2 2, auto;
+    scrollbar-color: var(--gold-dark) var(--color-surface);
+}
+
+html.theme-medieval a,
+html.theme-medieval button,
+html.theme-medieval .card {
+    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='24' shape-rendering='crispEdges'%3E%3Cpath d='M2 2V18L6 14L9 21L12 20L9 13L14 13Z' fill='%23fff1c4' stroke='%237c2215' stroke-width='2'/%3E%3C/svg%3E") 2 2, pointer;
+}
+
+/* The stone wall must keep hard pixel edges */
+html.theme-medieval body::before {
+    background-color: var(--color-bg);
+    image-rendering: pixelated;
+}
+
+/* ---------- Pixel frames ----------
+   A 7x7 pixel-art image used as a 9-slice border-image at 3x: black outline,
+   bevel, thin gold line, stepped corners, flat fill. drop-shadow follows the
+   stepped corners where box-shadow would stay square. */
+html.theme-medieval .panel,
+html.theme-medieval .card {
+    background: none;
+    border: 9px solid transparent;
+    border-radius: 0;
+    border-image: url("../assets/medieval/frame.png") 3 fill / 9px stretch;
+    image-rendering: pixelated;
+    filter: drop-shadow(6px 6px 0 rgba(0, 0, 0, 0.45));
+}
+
+html.theme-medieval .card {
+    padding: 10px;
+    transition: transform 0.2s steps(2);
+}
+
+html.theme-medieval .card:hover {
+    transform: translate(-3px, -3px);
+    border-image-source: url("../assets/medieval/frame-hover.png");
+    filter: drop-shadow(9px 9px 0 rgba(0, 0, 0, 0.5));
+}
+
+/* Media sit in a sunken pixel frame */
+html.theme-medieval .media {
+    background-color: transparent;
+    border: 9px solid transparent;
+    border-image: url("../assets/medieval/frame-sunken.png") 3 fill / 9px stretch;
+    image-rendering: pixelated;
+}
+
+/* Photos and videos keep smooth scaling */
+html.theme-medieval .media > img,
+html.theme-medieval .media > video,
+html.theme-medieval .media > iframe {
+    image-rendering: auto;
+    filter: sepia(0.3) contrast(1.08);
+}
+
+/* ---------- Buttons press in like stone keys ---------- */
+html.theme-medieval .btn {
+    text-shadow: 1px 1px 0 #000;
+    box-shadow: 0 0 0 2px #000;
+}
+
+html.theme-medieval .btn:active {
+    transform: translate(2px, 2px);
+    border-color: var(--bevel-dark) var(--bevel-light) var(--bevel-light) var(--bevel-dark);
+}
+
+/* ---------- Navigation: a marker appears on hover ---------- */
+html.theme-medieval .nav-link {
+    color: var(--color-text);
+    text-shadow: 1px 1px 0 #000;
+}
+
+html.theme-medieval .nav-link::before {
+    content: "▸ ";
+    color: var(--color-accent);
+    visibility: hidden;
+}
+
+html.theme-medieval .nav-link:hover::before {
+    visibility: visible;
+}
+
+html.theme-medieval .section-header h2::before {
+    content: "❖ ";
+    color: var(--color-label);
+    font-size: 0.6em;
+    vertical-align: 0.2em;
+}
+
+/* Logo dot flickers like a torch */
+html.theme-medieval .logo-dot {
+    box-shadow: 0 0 6px var(--color-label);
+    animation: torch 1.6s steps(2) infinite;
+}
+
+@keyframes torch {
+    50% { opacity: 0.45; }
+}
+
+html.theme-medieval .theme-toggle {
+    color: var(--color-accent);
+    background-color: var(--stone);
+    border: 3px solid;
+    border-color: var(--bevel-light) var(--bevel-dark) var(--bevel-dark) var(--bevel-light);
+    box-shadow: 0 0 0 2px #000, 4px 4px 0 rgba(0, 0, 0, 0.5);
+    text-shadow: 1px 1px 0 #000;
+    transition: none;
+}
+
+html.theme-medieval .theme-toggle:hover {
+    background-color: var(--stone-hover);
+    color: #fff1c4;
+}
+
+html.theme-medieval .theme-toggle:active {
+    transform: translate(2px, 2px);
+}
+
+/* Scrollbar (Chrome, Edge, Safari) */
+html.theme-medieval::-webkit-scrollbar { width: 14px; }
+html.theme-medieval::-webkit-scrollbar-track { background: var(--color-surface); }
+html.theme-medieval::-webkit-scrollbar-thumb {
+    background: var(--gold-dark);
+    border: 3px solid var(--color-surface);
+}

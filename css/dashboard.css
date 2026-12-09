@@ -1,0 +1,490 @@
+/* ==========================================================================
+   Menhir dashboard — project components on top of the style guide.
+   Written only with tokens, so both themes work.
+   Layout: the active page fills the screen and the faders stretch to fit.
+   Phones get a bottom tab bar and swipe between monoliths.
+   ========================================================================== */
+
+:root {
+    --header-h: 72px;
+    --tabbar-h: 0px;
+    --gutter: 5%;
+}
+
+/* ---------- Page colours ----------
+   One colour per menhir, taken from TouchDesigner's operator colour palette
+   (Config/opColorPalette.def). The same RGB values colour each menhir's
+   chain in the TD COMP (touchdesigner/build_monolith_comp.py).
+   [data-page] sits on <html> (current page), on each tab and on each page,
+   so every element picks up the right colour. */
+[data-page="1"] { --page-color: #CC3333; }   /* TD 0.8     0.2008 0.2008  red    */
+[data-page="2"] { --page-color: #B68729; }   /* TD 0.714   0.5298 0.1614  amber  */
+[data-page="3"] { --page-color: #33CC33; }   /* TD 0.2008  0.8    0.2008  green  */
+[data-page="4"] { --page-color: #3494C3; }   /* TD 0.2058  0.5786 0.765   blue   */
+[data-page="5"] { --page-color: #8729B6; }   /* TD 0.5298  0.1614 0.714   violet */
+
+[data-page] {
+    /* Text needs more contrast than fills: on the light theme, darken it */
+    --page-ink: color-mix(in srgb, var(--page-color) 62%, #000);
+}
+
+html.theme-medieval [data-page] { --page-ink: color-mix(in srgb, var(--page-color) 75%, #fff); }
+
+/* The open page's colour becomes the accent for the whole interface */
+html[data-page] {
+    --color-accent: var(--page-color);
+    --color-accent-2-strong: var(--page-color);
+}
+
+body {
+    touch-action: manipulation;          /* no double-tap zoom delay */
+    -webkit-tap-highlight-color: transparent;
+}
+
+/* ---------- Header ---------- */
+.header {
+    height: var(--header-h);
+    gap: var(--space-3);
+    padding: 0 var(--gutter);
+}
+
+.header-end {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.icon-btn {
+    width: 44px;
+    height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.3rem;
+    line-height: 1;
+    color: var(--color-text);
+    background: transparent;
+    border: 1px solid var(--color-border-strong);
+    cursor: pointer;
+    transition: background-color var(--motion-fast), color var(--motion-fast);
+}
+
+.icon-btn:hover { background-color: var(--color-text); color: var(--color-bg); }
+
+html.theme-medieval .icon-btn {
+    color: var(--color-accent);
+    background-color: var(--stone);
+    border: 3px solid;
+    border-color: var(--bevel-light) var(--bevel-dark) var(--bevel-dark) var(--bevel-light);
+    box-shadow: 0 0 0 2px #000;
+    text-shadow: 1px 1px 0 #000;
+}
+
+html.theme-medieval .icon-btn:active { transform: translate(2px, 2px); }
+
+.nav-link {
+    position: relative;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 var(--space-2);
+}
+
+.nav-link::after {
+    content: "";
+    position: absolute;
+    left: var(--space-2);
+    right: var(--space-2);
+    bottom: 8px;
+    height: var(--underline-size);
+    background: currentColor;
+    transform: scaleX(0);
+    transition: transform var(--motion-fast);
+}
+
+/* Every tab shows its own colour as a short bar; the open one is full width */
+.nav-link::after { background: var(--page-color); transform: scaleX(0.35); opacity: 0.6; }
+.nav-link:hover { color: var(--page-ink); }
+.nav-link[aria-current="page"] { color: var(--page-ink); }
+.nav-link[aria-current="page"]::after { transform: scaleX(1); opacity: 1; }
+
+/* A dot on the tab whose monolith has any value above zero */
+.nav-link .sig {
+    position: absolute;
+    top: 8px;
+    right: 2px;
+    width: 5px;
+    height: 5px;
+    border-radius: var(--dot-radius);
+    background: var(--page-color);
+    opacity: 0;
+    transition: opacity var(--motion-fast);
+}
+
+.nav-link.has-signal .sig { opacity: 1; }
+
+.osc-status { white-space: nowrap; }
+
+.osc-status.is-online {
+    color: var(--color-bg);
+    background-color: var(--color-accent-2);
+}
+
+/* ---------- Main area ---------- */
+.dash {
+    width: 100%;
+    max-width: 1320px;
+    margin: 0 auto;
+    padding: var(--space-4) var(--gutter) calc(var(--space-5) + var(--tabbar-h));
+}
+
+.pages {
+    display: flex;
+    flex-direction: column;
+    height: calc(100vh - var(--header-h) - var(--tabbar-h) - var(--space-4) * 2);
+    height: calc(100dvh - var(--header-h) - var(--tabbar-h) - var(--space-4) * 2);
+    min-height: 420px;
+    overflow: hidden;
+}
+
+.page {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.page[hidden] { display: none; }
+
+/* Slide in from the side the user came from */
+.page.enter-next { animation: page-in-next var(--page-motion, 0.35s) var(--ease-out-soft, ease) both; }
+.page.enter-prev { animation: page-in-prev var(--page-motion, 0.35s) var(--ease-out-soft, ease) both; }
+
+@keyframes page-in-next { from { opacity: 0; transform: translateX(24px); } }
+@keyframes page-in-prev { from { opacity: 0; transform: translateX(-24px); } }
+
+html.theme-medieval .page.enter-next,
+html.theme-medieval .page.enter-prev { animation-timing-function: steps(4); }
+
+.page-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding-bottom: var(--space-3);
+    margin-bottom: var(--space-4);
+    border-bottom: var(--rule);
+}
+
+.page-head .eyebrow { display: block; margin-bottom: var(--space-1); color: var(--page-ink); }
+
+/* Colour swatch before the page title */
+.page-head h1::before {
+    content: "";
+    display: inline-block;
+    width: 0.55em;
+    height: 0.55em;
+    margin-right: 0.35em;
+    vertical-align: 0.08em;
+    background: var(--page-color);
+    border-radius: var(--dot-radius);
+}
+
+html.theme-medieval .page-head h1::before { border-radius: 0; box-shadow: 2px 2px 0 #000; }
+.page-head h1 { font-size: var(--text-h2); }
+
+.btn-sm {
+    padding: 6px 12px;
+    font-size: var(--text-xs);
+}
+
+.channels {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: var(--space-4);
+}
+
+/* ---------- Parameter channel: label, readout, fader ---------- */
+.channel {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 0;
+    padding: var(--space-4);
+    border: 1px solid var(--color-border-strong);   /* stronger than the default panel rule */
+    text-align: center;
+    user-select: none;
+    -webkit-user-select: none;
+    transition: border-color var(--motion-fast), background-color var(--motion-fast);
+}
+
+.channel-top {
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: var(--space-1) var(--space-2);
+}
+
+.channel .tag { font-family: monospace; text-transform: none; }
+
+.readout {
+    font-family: var(--font-display);
+    font-weight: var(--display-weight);
+    font-size: clamp(2rem, 5vw, 4rem);
+    line-height: 1;
+    color: var(--color-heading);
+    text-shadow: var(--heading-shadow);
+    font-variant-numeric: tabular-nums;
+    transition: color var(--motion-fast), transform var(--motion-fast);
+}
+
+.channel > .eyebrow { line-height: 1; }
+
+/* While a finger or mouse holds the fader */
+.channel.is-active { border-color: var(--color-accent); }
+.channel.is-active .readout { color: var(--page-ink); transform: scale(1.06); }
+
+/* Classic: a band of the page colour on top of each fader box
+   (medieval keeps its pixel frames; the colour shows in the fill) */
+html:not(.theme-medieval) .channel { border-top: 4px solid var(--page-color); }
+
+html.theme-medieval .channel.is-active { border-image-source: url("../assets/medieval/frame-hover.png"); }
+
+/* ---------- Fader ----------
+   The track and fill are plain elements drawn behind a transparent range
+   input, so the look and the size are the same in Chrome, Firefox and Safari
+   (browsers disagree on how a vertical range input stretches and where its
+   track sits). The input only draws the thumb. */
+.fader-wrap {
+    --fill: 0%;
+    --track-w: 10px;
+    --thumb-w: 60px;
+    --thumb-h: 24px;
+    --hit-pad: 8px;               /* extra grab area each side of the thumb */
+
+    position: relative;
+    flex: 1 1 0;
+    min-height: 120px;
+    width: calc(var(--thumb-w) + var(--hit-pad) * 2);
+    margin: var(--space-1) 0;
+}
+
+.channel.is-active .fader-wrap { --thumb-w: 68px; --thumb-h: 28px; --track-w: 14px; }
+
+/* Inset by half a thumb so the fill top lines up with the thumb centre */
+.fader-track {
+    position: absolute;
+    top: calc(var(--thumb-h) / 2);
+    bottom: calc(var(--thumb-h) / 2);
+    left: 50%;
+    width: var(--track-w);
+    transform: translateX(-50%);
+    background: var(--color-surface);
+    border: var(--rule);
+    pointer-events: none;
+    transition: width var(--motion-fast);
+}
+
+.fader-fill {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: var(--fill);
+    background: var(--color-accent);
+}
+
+.fader {
+    -webkit-appearance: none;
+    appearance: none;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    writing-mode: vertical-lr;
+    direction: rtl;               /* min at the bottom */
+    background: transparent;
+    cursor: ns-resize;
+    touch-action: none;           /* drag without scrolling the page */
+}
+
+/* Transparent full-size tracks: only the thumb is visible */
+.fader::-webkit-slider-runnable-track {
+    width: 100%;
+    height: 100%;
+    background: transparent;
+    border: none;
+}
+
+.fader::-moz-range-track {
+    width: 100%;
+    height: 100%;
+    background: transparent;
+    border: none;
+}
+
+.fader::-moz-range-progress { background: transparent; }
+
+.fader::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    box-sizing: border-box;
+    width: var(--thumb-w);
+    height: var(--thumb-h);
+    margin-left: var(--hit-pad);  /* centres it: the input is thumb + 2 × hit-pad wide */
+    background: var(--color-text);
+    border: 1px solid var(--color-text);
+}
+
+.fader::-moz-range-thumb {
+    box-sizing: border-box;
+    width: var(--thumb-w);
+    height: var(--thumb-h);
+    border-radius: 0;
+    background: var(--color-text);
+    border: 1px solid var(--color-text);
+}
+
+.channel.is-active .fader::-webkit-slider-thumb { background: var(--color-accent); border-color: var(--color-accent); }
+.channel.is-active .fader::-moz-range-thumb { background: var(--color-accent); border-color: var(--color-accent); }
+
+.fader:focus-visible { outline-offset: 2px; }
+
+/* Medieval: stone key thumb, gold fill, black outline */
+html.theme-medieval .fader-track { border: 2px solid #000; }
+
+html.theme-medieval .fader::-webkit-slider-thumb {
+    background: var(--stone);
+    border: 3px solid;
+    border-color: var(--bevel-light) var(--bevel-dark) var(--bevel-dark) var(--bevel-light);
+    box-shadow: 0 0 0 2px #000;
+}
+
+html.theme-medieval .fader::-moz-range-thumb {
+    background: var(--stone);
+    border: 3px solid;
+    border-color: var(--bevel-light) var(--bevel-dark) var(--bevel-dark) var(--bevel-light);
+    box-shadow: 0 0 0 2px #000;
+}
+
+html.theme-medieval .channel.is-active .fader::-webkit-slider-thumb { background: var(--stone-hover); box-shadow: 0 0 0 2px #000, 0 0 10px var(--color-accent); }
+html.theme-medieval .channel.is-active .fader::-moz-range-thumb { background: var(--stone-hover); box-shadow: 0 0 0 2px #000, 0 0 10px var(--color-accent); }
+
+/* ---------- OSC log (collapsible) ---------- */
+.log-panel { margin-top: var(--space-4); padding: var(--space-3) var(--space-4); }
+
+.log-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    min-height: 32px;
+    list-style: none;
+    cursor: pointer;
+}
+
+.log-head::-webkit-details-marker { display: none; }
+.log-head .eyebrow::before { content: "▸ "; }
+.log-panel[open] .log-head .eyebrow::before { content: "▾ "; }
+
+.osc-log {
+    list-style: none;
+    height: 7.5em;
+    margin-top: var(--space-2);
+    overflow-y: auto;
+    font-family: monospace;
+    font-size: var(--text-sm-body);
+    color: var(--color-text-soft);
+}
+
+.osc-log li { padding: 1px 0; border-bottom: var(--list-rule); }
+.osc-log .addr { color: var(--page-ink); }
+.osc-log .unsent { opacity: 0.55; }
+.osc-log:empty::before { content: "Move a fader to see messages."; color: var(--color-text-muted); }
+
+/* ---------- Tablet ---------- */
+@media (max-width: 1024px) {
+    :root { --gutter: 4%; }
+    .channels { gap: var(--space-3); }
+    .channel { padding: var(--space-3); }
+}
+
+/* ---------- Phone: bottom tab bar, compact channels ---------- */
+@media (max-width: 700px) {
+    :root {
+        --header-h: 56px;
+        --tabbar-h: calc(60px + env(safe-area-inset-bottom));
+        --gutter: 12px;
+    }
+
+    .logo { font-size: 0.95rem; }
+
+    /* A backdrop-filter on the header would trap the fixed tab bar inside it
+       (it becomes the containing block), so phones get a plain solid header. */
+    .header { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--color-bg); }
+
+    .nav {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 100;
+        height: var(--tabbar-h);
+        padding-bottom: env(safe-area-inset-bottom);
+        gap: 0;
+        background: var(--color-bg);
+        border-top: var(--header-border);
+    }
+
+    html.theme-medieval .nav { box-shadow: 0 -2px 0 #000, 0 -6px 14px rgba(0, 0, 0, 0.6); }
+
+    .nav-link { flex: 1; height: 60px; font-size: var(--text-sm); }
+    .nav-link::after { bottom: 10px; left: 30%; right: 30%; }
+    html.theme-medieval .nav-link::before { content: none; }
+    .nav-link .sig { right: 26%; top: 14px; }
+
+    .dash { padding-top: var(--space-3); }
+    .pages {
+        height: calc(100vh - var(--header-h) - var(--tabbar-h) - var(--space-3) * 2);
+        height: calc(100dvh - var(--header-h) - var(--tabbar-h) - var(--space-3) * 2);
+        min-height: 360px;
+    }
+
+    .page-head { margin-bottom: var(--space-3); padding-bottom: var(--space-2); align-items: center; }
+    .page-head h1 { font-size: var(--text-h3); }
+
+    /* Three faders stay side by side: a control surface you see all at once */
+    .channels { gap: 8px; }
+    .channel { padding: var(--space-2) 4px; gap: var(--space-1); }
+    html.theme-medieval .channel { padding: 6px 2px; }
+    .channel-top { justify-content: center; }
+    .channel .tag { display: none; }        /* addresses still show in the log */
+    .readout { font-size: clamp(1.5rem, 8vw, 2.2rem); }
+    .fader-wrap { --thumb-w: 52px; --thumb-h: 30px; --track-w: 12px; --hit-pad: 6px; }
+    .channel.is-active .fader-wrap { --thumb-w: 58px; --thumb-h: 32px; --track-w: 14px; }
+
+    .log-panel { padding: var(--space-2) var(--space-3); }
+}
+
+/* Landscape phones: drop the page head to give the faders room */
+@media (max-height: 500px) and (orientation: landscape) {
+    :root { --header-h: 48px; }
+    .page-head { display: none; }
+    .dash { padding-top: var(--space-2); }
+    .pages { min-height: 240px; }
+    .channel { padding: var(--space-2); gap: 2px; }
+    .channel > .eyebrow, .channel .tag { display: none; }
+    .readout { font-size: 1.5rem; }
+    .fader-wrap { min-height: 90px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .page.enter-next, .page.enter-prev { animation: none; }
+}
