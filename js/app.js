@@ -1,32 +1,68 @@
 /**
  * Menhir dashboard: one page per menhir, one fader per parameter.
- * (In code and OSC addresses a menhir is still called a "monolith".)
- * Change CONFIG to add monoliths or parameters; labels can be filled in later.
+ * Show settings (broker, topics, names) live in js/config.js.
  */
 (function () {
+    // ---------- Settings: config.js < saved in this browser (⚙ panel) < page address ----------
+    const FILE = window.MENHIR_CONFIG;
+    const SAVED_KEY = "menhir.settings";
+    const saved = (() => { try { return JSON.parse(localStorage.getItem(SAVED_KEY)) || {}; } catch (e) { return {}; } })();
+    const query = new URLSearchParams(location.search);
+
+    const settings = {
+        transport: FILE.transport,
+        mqtt: { ...FILE.mqtt },
+        websocket: { ...FILE.websocket },
+    };
+    if (saved.transport) settings.transport = saved.transport;
+    Object.assign(settings.mqtt, saved.mqtt || {});
+    Object.assign(settings.websocket, saved.websocket || {});
+    if (query.get("transport")) settings.transport = query.get("transport");
+    if (query.get("broker")) { settings.transport = "mqtt"; settings.mqtt.url = query.get("broker"); }
+    if (query.get("user")) settings.mqtt.username = query.get("user");
+    if (query.get("prefix")) settings.mqtt.topicPrefix = query.get("prefix");
+    if (query.get("ws")) { settings.transport = "websocket"; settings.websocket.url = query.get("ws"); }
+    settings.websocket.url = settings.websocket.url || `ws://${location.hostname || "localhost"}:9980`;
+    settings.mqtt.topicPrefix = (settings.mqtt.topicPrefix || "").replace(/^\/+|\/+$/g, "");
+
     const CONFIG = {
-        monoliths: 5,
-        params: 3,
+        monoliths: FILE.menhirs,
+        params: FILE.params.length,
         min: 0,
         max: 1,
         step: 0.001,
         default: 0,
-        // Display names only. OSC addresses stay the same so the TouchDesigner COMP keeps working.
-        name: "Menhir",
-        paramLabels: ["LED", "Screen", "Volume"],   // shown in capitals by the style guide
-        address: (m, p) => `/monolith/${m}/param${p}`,
+        name: FILE.name,
         storageKey: "monoliths.values",
         swipeDistance: 60,        // px a horizontal swipe needs to change page
-        // TouchDesigner's Web Server DAT. Same computer that serves the page
-        // (localhost when opened as a file). Override with ?ws=ws://host:port
-        wsUrl: new URLSearchParams(location.search).get("ws")
-            || `ws://${location.hostname || "localhost"}:9980`,
     };
 
     const pad = (n) => String(n).padStart(2, "0");
-    const label = (p) => CONFIG.paramLabels[p - 1] || `Param ${pad(p)}`;
+    const label = (p) => FILE.params[p - 1].label;
     const pct = (v) => ((v - CONFIG.min) / (CONFIG.max - CONFIG.min)) * 100;
+    const clamp = (v) => Math.min(CONFIG.max, Math.max(CONFIG.min, v));
     const buzz = (ms) => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) { /* unsupported */ } };
+    const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+    // ---------- Link: MQTT broker or direct WebSocket ----------
+    const isMQTT = settings.transport !== "websocket";
+    const keys = FILE.params.map((p) => p.key);
+    const prefix = settings.mqtt.topicPrefix;
+    const topicRe = new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/(\\d+)/([^/]+)$`);
+
+    const link = isMQTT
+        ? createMQTTLink({
+            ...settings.mqtt,
+            topicFor: (m, p) => `${prefix}/${m}/${keys[p - 1]}`,
+            subscribeTo: `${prefix}/+/+`,
+            parseTopic: (topic) => {
+                const hit = topicRe.exec(topic);
+                if (!hit) return null;
+                const m = +hit[1], p = keys.indexOf(hit[2]) + 1;
+                return m >= 1 && m <= CONFIG.monoliths && p >= 1 ? { m, p } : null;
+            },
+        })
+        : createWSLink({ url: settings.websocket.url });
 
     // ---------- State (kept between reloads) ----------
     let values = load();
@@ -35,7 +71,7 @@
     function load() {
         try {
             const v = JSON.parse(localStorage.getItem(CONFIG.storageKey));
-            if (Array.isArray(v) && v.length === CONFIG.monoliths) return v;
+            if (Array.isArray(v) && v.length === CONFIG.monoliths && v.every((r) => r.length === CONFIG.params)) return v;
         } catch (e) { /* ignore */ }
         return Array.from({ length: CONFIG.monoliths }, () => Array(CONFIG.params).fill(CONFIG.default));
     }
@@ -58,14 +94,14 @@
             return `
             <div class="panel channel">
                 <div class="channel-top">
-                    <span class="eyebrow">${label(p)}</span>
-                    <span class="tag">${CONFIG.address(m, p)}</span>
+                    <span class="eyebrow">${esc(label(p))}</span>
+                    <span class="tag">${esc(link.label(m, p))}</span>
                 </div>
                 <output class="readout" id="out-${m}-${p}">${v.toFixed(2)}</output>
                 <span class="eyebrow">${CONFIG.max}</span>
                 <div class="fader-wrap" style="--fill:${pct(v)}%">
                     <div class="fader-track" aria-hidden="true"><div class="fader-fill"></div></div>
-                    <input class="fader" type="range" aria-label="${CONFIG.name} ${m} ${label(p)}"
+                    <input class="fader" type="range" aria-label="${esc(CONFIG.name)} ${m} ${esc(label(p))}"
                            min="${CONFIG.min}" max="${CONFIG.max}" step="${CONFIG.step}" value="${v}"
                            data-m="${m}" data-p="${p}">
                 </div>
@@ -77,8 +113,8 @@
         <section class="page" id="page-${m}" data-page="${m}" hidden>
             <div class="page-head">
                 <div>
-                    <span class="eyebrow">${CONFIG.name} ${pad(m)} / ${pad(CONFIG.monoliths)}</span>
-                    <h1>${CONFIG.name} ${m}</h1>
+                    <span class="eyebrow">${esc(CONFIG.name)} ${pad(m)} / ${pad(CONFIG.monoliths)}</span>
+                    <h1>${esc(CONFIG.name)} ${m}</h1>
                 </div>
                 <button type="button" class="btn btn-secondary btn-sm" data-reset="${m}">Reset</button>
             </div>
@@ -86,32 +122,36 @@
         </section>`);
     }
 
+    const fader = (m, p) => pages.querySelector(`.fader[data-m="${m}"][data-p="${p}"]`);
+
     // ---------- Faders ----------
-    // Sends at most once per frame per fader, always ending on the final value.
+    // Sends at most ~60 times a second per fader, always ending on the final value.
     const pending = new Map();
+    const lastLocal = new Map();      // "m-p" -> time of our last change, to ignore our own echo
 
     function setValue(input, v, send = true) {
         const m = +input.dataset.m, p = +input.dataset.p;
         const prev = values[m - 1][p - 1];
-        v = +v;
+        v = clamp(+v);
         input.value = v;
         input.parentElement.style.setProperty("--fill", pct(v) + "%");
         document.getElementById(`out-${m}-${p}`).textContent = v.toFixed(2);
         values[m - 1][p - 1] = v;
 
         // A short tick when the fader reaches either end
-        if (v !== prev && (v === CONFIG.min || v === CONFIG.max)) buzz(8);
+        if (send && v !== prev && (v === CONFIG.min || v === CONFIG.max)) buzz(8);
         updateSignal(m);
 
         if (!send) return;
-        const addr = CONFIG.address(m, p);
-        if (!pending.has(addr)) {
-            requestAnimationFrame(() => { OSC.send(addr, pending.get(addr)); pending.delete(addr); save(); });
+        const key = `${m}-${p}`;
+        lastLocal.set(key, performance.now());
+        if (!pending.has(key)) {
+            setTimeout(() => { transmit(m, p, pending.get(key)); pending.delete(key); save(); }, 16);
         }
-        pending.set(addr, v);
+        pending.set(key, v);
     }
 
-    // Tabs show a dot when that monolith has any value above the minimum
+    // Tabs show a dot when that menhir has any value above the minimum
     function updateSignal(m) {
         const on = values[m - 1].some((v) => v > CONFIG.min);
         nav.querySelector(`[data-page="${m}"]`).classList.toggle("has-signal", on);
@@ -148,6 +188,36 @@
 
     for (let m = 1; m <= CONFIG.monoliths; m++) updateSignal(m);
 
+    // ---------- Values from the broker (other dashboards, retained values) ----------
+    let heard = new Set();
+
+    link.on("value", (m, p, v) => {
+        const key = `${m}-${p}`;
+        heard.add(key);
+        const input = fader(m, p);
+        if (!input || !Number.isFinite(v)) return;
+        // Ignore it while this fader is in someone's hand here, or right after we moved it
+        if (active && active === input.closest(".channel")) return;
+        if (performance.now() - (lastLocal.get(key) || -1e9) < 1000) return;
+        if (Math.abs(clamp(v) - values[m - 1][p - 1]) < 1e-6) return;
+        setValue(input, v, false);
+        save();
+    });
+
+    // On (re)connect, make both sides agree:
+    //  MQTT: values kept by the broker win; any it doesn't have yet are published from here.
+    //  WebSocket: TouchDesigner gets every current value.
+    link.on("ready", () => {
+        const sendAll = (onlyMissing) => {
+            for (let m = 1; m <= CONFIG.monoliths; m++)
+                for (let p = 1; p <= CONFIG.params; p++)
+                    if (!onlyMissing || !heard.has(`${m}-${p}`)) transmit(m, p, values[m - 1][p - 1]);
+        };
+        if (!isMQTT) return sendAll(false);
+        heard = new Set();
+        setTimeout(() => link.isOnline() && sendAll(settings.mqtt.retain), 800);
+    });
+
     // ---------- Routing: #m1 … #m5, keys 1–5 and ←/→, swipe ----------
     function go(m) {
         m = ((m - 1 + CONFIG.monoliths) % CONFIG.monoliths) + 1;   // wrap around
@@ -179,7 +249,7 @@
     window.addEventListener("hashchange", show);
 
     document.addEventListener("keydown", (e) => {
-        if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches("input, textarea")) return;
+        if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches("input, textarea, select") || dialog.open) return;
         const n = parseInt(e.key, 10);
         if (n >= 1 && n <= CONFIG.monoliths) go(n);
         else if (e.key === "ArrowRight") go(current + 1);
@@ -201,9 +271,7 @@
     pages.addEventListener("pointercancel", () => { swipe = null; });
     pages.style.touchAction = "pan-y";   // let the page receive horizontal swipes
 
-    show();
-
-    // ---------- OSC log + status ----------
+    // ---------- Message log + status ----------
     const log = document.getElementById("osc-log");
     const logPanel = document.getElementById("log-panel");
     const logCount = document.getElementById("log-count");
@@ -212,15 +280,17 @@
     // Open by default on large screens, collapsed on phones
     logPanel.open = window.matchMedia("(min-width: 701px)").matches;
 
-    OSC.onSend((addr, v, online) => {
+    function transmit(m, p, v) {
+        const online = link.isOnline();
+        const where = link.send(m, p, v);
         sent++;
         logCount.textContent = `(${sent})`;
         const li = document.createElement("li");
         if (!online) li.className = "unsent";
-        li.innerHTML = `<span class="addr">${addr}</span> ${v.toFixed(3)}${online ? "" : " · not sent"}`;
+        li.innerHTML = `<span class="addr">${esc(where)}</span> ${v.toFixed(3)}${online ? "" : " · not sent"}`;
         log.prepend(li);
         while (log.children.length > 50) log.lastChild.remove();
-    });
+    }
 
     document.getElementById("log-clear").addEventListener("click", (e) => {
         e.preventDefault();               // inside <summary>: don't toggle the panel
@@ -230,16 +300,69 @@
     });
 
     const status = document.getElementById("osc-status");
-    status.title = `Waiting for TouchDesigner at ${CONFIG.wsUrl}`;
+    const kind = isMQTT ? "MQTT" : "WS";
+    status.textContent = `${kind} · off`;
+    status.title = "Connecting: " + link.describe();
 
-    document.addEventListener("osc:status", (e) => {
-        status.classList.toggle("is-online", e.detail.online);
-        status.textContent = e.detail.online ? "OSC · on" : "OSC · off";
-        status.title = (e.detail.online ? "Connected to " : "Waiting for TouchDesigner at ") + e.detail.url;
-        // On connect, send every current value so TouchDesigner matches the faders
-        if (e.detail.online) {
-            values.forEach((row, mi) => row.forEach((v, pi) => OSC.send(CONFIG.address(mi + 1, pi + 1), v)));
-        }
+    link.on("status", ({ online, text }) => {
+        status.classList.toggle("is-online", online);
+        status.textContent = `${kind} · ${online ? "on" : "off"}`;
+        status.title = text;
+        statusLine.textContent = text;
     });
-    OSC.connect(CONFIG.wsUrl);
+
+    // ---------- ⚙ Connection settings (saved in this browser only) ----------
+    const dialog = document.getElementById("settings");
+    const form = dialog.querySelector("form");
+    const statusLine = document.getElementById("settings-status");
+    const field = (name) => form.elements[name];
+
+    function fillForm() {
+        field("transport").value = isMQTT ? "mqtt" : "websocket";
+        field("broker").value = settings.mqtt.url || "";
+        field("username").value = settings.mqtt.username || "";
+        field("password").value = settings.mqtt.password || "";
+        field("prefix").value = settings.mqtt.topicPrefix || "";
+        field("wsurl").value = settings.websocket.url || "";
+        syncTransport();
+    }
+    function syncTransport() {
+        dialog.dataset.transport = field("transport").value;
+    }
+
+    document.getElementById("settings-open").addEventListener("click", () => { fillForm(); dialog.showModal(); });
+    field("transport").addEventListener("change", syncTransport);
+    document.getElementById("settings-cancel").addEventListener("click", () => dialog.close());
+
+    form.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const next = {
+            transport: field("transport").value,
+            mqtt: {
+                url: field("broker").value.trim(),
+                username: field("username").value.trim(),
+                password: field("password").value,
+                topicPrefix: field("prefix").value.trim(),
+            },
+            websocket: { url: field("wsurl").value.trim() },
+        };
+        try { localStorage.setItem(SAVED_KEY, JSON.stringify(next)); } catch (e2) { /* private mode */ }
+        restart();
+    });
+
+    document.getElementById("settings-reset").addEventListener("click", () => {
+        try { localStorage.removeItem(SAVED_KEY); } catch (e) { /* ignore */ }
+        restart();
+    });
+
+    // Reload without ?broker=… so the saved settings apply
+    function restart() {
+        if (location.search) location.replace(location.pathname + location.hash);
+        else location.reload();
+    }
+
+    if (Object.keys(saved).length) document.getElementById("settings-open").classList.add("has-override");
+
+    show();
+    link.connect();
 })();

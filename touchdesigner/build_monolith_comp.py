@@ -10,15 +10,23 @@ How to run (any one):
   C. Copy this whole file, then in the Textport:  exec(ui.clipboard)
      (copy nothing else in between, or the clipboard no longer holds the script)
 
-It builds a Base COMP named "menhir_OSC":
+It builds a Base COMP named "menhir_OSC" that takes values two ways:
 
-  webserver1 (Web Server DAT, port 9980)  <- the dashboard connects here
-      callbacks write each message into
+  mqttclient1 (MQTT Client DAT)            <- subscribes to menhir/+/+ on your broker
+  webserver1  (Web Server DAT, port 9980)  <- or the dashboard connects here directly
+      both callbacks write each value into
   osc_values (Table DAT)                   one row per parameter: name, value
       -> values (DAT to CHOP)              15 channels: monolith_1_param1 ...
       -> all_values (Null CHOP)
       -> select_m1..m5 -> lag_m1..m5 -> monolith1..5 (Null CHOPs) -> out1..out5
   menhir_colors (Table DAT)                each menhir's colour: r g b (0..1) and hex
+  mqtt_status (Text DAT)                   last connection event from the broker
+
+The broker is set on the COMP itself: select it, open the parameters, "Broker" page.
+Changing them there reconnects; no need to run this script again.
+
+MQTT topics (same as the dashboard, js/config.js):
+  <prefix>/<menhir 1-5>/<led|screen|volume>   payload: the value as text, e.g. 0.523
 
 The COMP has 5 CHOP outputs, one per menhir, each with 3 channels (0..1):
   param1 = LED, param2 = SCREEN, param3 = VOLUME
@@ -30,11 +38,23 @@ Running it again rebuilds the COMP (same name and path, so references keep worki
 """
 
 NAME = 'menhir_OSC'      # same name as menhir_OSC.tox in the repo
-PORT = 9980
 MONOLITHS = 5
-PARAMS = 3
 PARAM_LABELS = ['LED', 'SCREEN', 'VOLUME']   # param1..3, as on the dashboard
+PARAM_KEYS = ['led', 'screen', 'volume']     # MQTT topic words: must match js/config.js
+PARAMS = len(PARAM_KEYS)
 LAG_SECONDS = 0.05   # smoothing; set 0 for none
+
+# --- MQTT: starting values for the COMP's "Broker" page (editable there later) ---
+# TouchDesigner talks plain MQTT to the broker (tcp://, usually port 1883),
+# while browsers use the broker's WebSocket port (see js/config.js).
+BROKER = ''              # e.g. 'tcp://192.168.1.10:1883'; empty = MQTT off until set
+USERNAME = ''
+PASSWORD = ''
+TOPIC_PREFIX = 'menhir'
+
+# --- Direct WebSocket (testing without a broker) ---
+WEBSOCKET = True
+PORT = 9980
 
 # Optional: also save the finished COMP as a .tox, e.g. r'C:\shows\menhir\menhir_OSC.tox'
 TOX_PATH = ''
@@ -56,11 +76,106 @@ FROM_DAT = getattr(me, 'isDAT', False) and me.parent() is not None
 TARGET = me.parent() if FROM_DAT else op('/project1')
 
 
-CALLBACKS = r'''
+# Shared by both callback DATs: write one value into osc_values
+STORE = r'''
+def store(m, p, value):
+	name = 'monolith_{}_param{}'.format(m, p)
+	t = op('osc_values')
+	if t.row(name) is None:
+		t.appendRow([name, value])
+	else:
+		t[name, 1] = value
+'''
+
+
+MQTT_CALLBACKS = (r'''
+# MQTT Client DAT callbacks, written by build_monolith_comp.py
+# Topics: <prefix>/<menhir>/<key>, payload: the value as text ("0.523")
+import json
+import time
+
+KEYS = __KEYS__
+MENHIRS = __MENHIRS__
+''' + STORE + r'''
+
+def prefix():
+	return parent().par.Prefix.eval().strip().strip('/')
+
+
+def status(text):
+	op('mqtt_status').text = time.strftime('%H:%M:%S') + '  ' + text
+
+
+def onConnect(dat):
+	topic = prefix() + '/+/+'
+	dat.subscribe(topic, qos=0)
+	status('connected, subscribed to ' + topic)
+	return
+
+
+def onConnectFailure(dat, msg):
+	status('connection failed: ' + str(msg))
+	return
+
+
+def onConnectionLost(dat, msg):
+	status('connection lost: ' + str(msg))
+	return
+
+
+def onSubscribe(dat):
+	return
+
+
+def onSubscribeFailure(dat, msg):
+	status('subscribe refused: ' + str(msg))
+	return
+
+
+def onUnsubscribe(dat):
+	return
+
+
+def onUnsubscribeFailure(dat, msg):
+	return
+
+
+def onPublish(dat, topic):
+	return
+
+
+def onMessage(dat, topic, payload, qos, retained, dup):
+	head = prefix() + '/'
+	if not topic.startswith(head):
+		return
+	parts = topic[len(head):].split('/')
+	if len(parts) != 2 or parts[1].lower() not in KEYS:
+		return
+	try:
+		m = int(parts[0])
+	except ValueError:
+		return
+	if not 1 <= m <= MENHIRS:
+		return
+	if isinstance(payload, (bytes, bytearray)):
+		payload = payload.decode('utf-8', 'replace')
+	try:
+		value = float(str(payload).strip())
+	except ValueError:
+		try:                                  # also accept {"value": 0.5}
+			value = float(json.loads(payload)['value'])
+		except Exception:
+			return
+	store(m, KEYS.index(parts[1].lower()) + 1, value)
+	return
+''').replace('__KEYS__', repr(PARAM_KEYS)).replace('__MENHIRS__', str(MONOLITHS))
+
+
+WS_CALLBACKS = r'''
 # Web Server DAT callbacks, written by build_monolith_comp.py
 # The dashboard sends JSON text: {"address": "/monolith/2/param3", "args": [0.52]}
 import json
-
+''' + STORE + r'''
 
 def onHTTPRequest(dat, request, response):
 	response['statusCode'] = 200
@@ -86,22 +201,12 @@ def onWebSocketClose(dat, client):
 def onWebSocketReceiveText(dat, client, data):
 	try:
 		msg = json.loads(data)
+		parts = msg['address'].strip('/').split('/')    # monolith / 2 / param3
+		m, p = int(parts[1]), int(parts[2].replace('param', ''))
+		value = float(msg['args'][0])
 	except Exception:
 		return
-	addr = msg.get('address')
-	args = msg.get('args') or []
-	if not isinstance(addr, str) or not args:
-		return
-	try:
-		value = float(args[0])
-	except (TypeError, ValueError):
-		return
-	name = addr.strip('/').replace('/', '_')     # /monolith/2/param3 -> monolith_2_param3
-	t = op('osc_values')
-	if t.row(name) is None:
-		t.appendRow([name, value])
-	else:
-		t[name, 1] = value
+	store(m, p, value)
 	return
 
 
@@ -127,6 +232,15 @@ def onServerStop(dat):
 '''
 
 
+PAREXEC_CALLBACKS = r'''
+# Reconnect to the broker when a setting on the "Broker" page changes
+def onValueChange(par, prev):
+	if par.name in ('Broker', 'User', 'Password', 'Prefix'):
+		op('mqttclient1').par.reconnect.pulse()
+	return
+'''
+
+
 def set_menu(par, word):
 	"""Pick a menu entry whose label contains `word` (labels are stable across builds)."""
 	for i, label in enumerate(par.menuLabels):
@@ -144,6 +258,34 @@ def set_par(o, name, value):
 		p.val = value
 
 
+def callbacks_for(o, name, text, x, y):
+	"""Fill the callbacks DAT TouchDesigner docks to a new DAT, or make one."""
+	cb = o.par.callbacks.eval()
+	if cb is None:
+		cb = o.parent().create(textDAT, name)
+		cb.nodeX, cb.nodeY = x, y
+	cb.text = text.strip() + '\n'
+	o.par.callbacks = cb.name
+	return cb
+
+
+def add_custom_pars(comp):
+	page = comp.appendCustomPage('Broker')
+	page.appendStr('Broker', label='Broker address')
+	page.appendStr('User', label='Username')
+	page.appendStr('Password', label='Password')
+	page.appendStr('Prefix', label='Topic prefix')
+	page.appendToggle('Mqtt', label='MQTT on')
+	page.appendToggle('Websocket', label='Direct WebSocket (port {})'.format(PORT))
+	for name, value in (('Broker', BROKER), ('User', USERNAME), ('Password', PASSWORD),
+	                    ('Prefix', TOPIC_PREFIX), ('Mqtt', True), ('Websocket', WEBSOCKET)):
+		p = getattr(comp.par, name)
+		p.val = value
+		p.default = value
+	comp.par.Password.password = True
+	comp.par.Broker.help = 'tcp://<ip>:1883 (plain MQTT), ssl://<ip>:8883, or ws://<ip>:<port>'
+
+
 def build():
 	old = TARGET.op(NAME)
 	if old is not None:
@@ -153,20 +295,34 @@ def build():
 	if FROM_DAT:
 		comp.nodeX, comp.nodeY = me.nodeX + 200, me.nodeY
 	comp.color = (0.61, 0.29, 0.16)   # terracotta, like the dashboard accent
+	add_custom_pars(comp)
 
-	# --- WebSocket server -------------------------------------------------
+	# --- MQTT client ---------------------------------------------------------
+	mq = comp.create(mqttclientDAT, 'mqttclient1')
+	mq.nodeX, mq.nodeY = 0, 400
+	mq.par.netaddress.expr = "parent().par.Broker"
+	mq.par.username.expr = "parent().par.User"
+	mq.par.password.expr = "parent().par.Password"
+	callbacks_for(mq, 'mqttclient1_callbacks', MQTT_CALLBACKS, 0, 600)
+
+	mstat = comp.create(textDAT, 'mqtt_status')
+	mstat.text = 'not connected' if BROKER else 'no broker set: fill in the Broker page'
+	mstat.nodeX, mstat.nodeY = 200, 400
+
+	pex = comp.create(parameterexecuteDAT, 'broker_settings')
+	pex.text = PAREXEC_CALLBACKS.strip() + '\n'
+	set_par(pex, 'op', '..')
+	set_par(pex, 'pars', 'Broker User Password Prefix')
+	set_par(pex, 'valuechange', True)
+	set_par(pex, 'custom', True)
+	set_par(pex, 'builtin', False)
+	pex.nodeX, pex.nodeY = 400, 400
+
+	# --- Direct WebSocket server ---------------------------------------------
 	ws = comp.create(webserverDAT, 'webserver1')
 	ws.par.port = PORT
 	ws.nodeX, ws.nodeY = 0, 0
-
-	# TouchDesigner gives a new Web Server DAT its own docked callbacks DAT
-	# with a default template: reuse it rather than leaving a second one.
-	cb = ws.par.callbacks.eval()
-	if cb is None:
-		cb = comp.create(textDAT, 'webserver1_callbacks')
-		cb.nodeX, cb.nodeY = 0, 200
-	cb.text = CALLBACKS.strip() + '\n'
-	ws.par.callbacks = cb.name
+	callbacks_for(ws, 'webserver1_callbacks', WS_CALLBACKS, 0, 200)
 
 	clients = comp.create(tableDAT, 'clients')     # connected dashboards
 	clients.clear()
@@ -236,8 +392,15 @@ def build():
 			o.color = color
 		out.comment = 'Menhir {} - {}'.format(m, color_name)
 
-	ws.par.active = True
-	print('[menhir_OSC] built {} - dashboard should connect to ws://localhost:{}'.format(comp.path, PORT))
+	# Switch the inputs on last, once everything they write to exists
+	ws.par.active.expr = "parent().par.Websocket"
+	mq.par.active.expr = "parent().par.Mqtt and bool(parent().par.Broker.eval().strip())"
+
+	print('[menhir_OSC] built', comp.path)
+	print('[menhir_OSC]   MQTT:', BROKER or 'no broker yet - set it on the COMP > Broker page',
+	      '| topics', TOPIC_PREFIX + '/+/+')
+	if WEBSOCKET:
+		print('[menhir_OSC]   direct WebSocket: ws://localhost:{}'.format(PORT))
 
 	if TOX_PATH:
 		comp.save(TOX_PATH, createFolders=True)

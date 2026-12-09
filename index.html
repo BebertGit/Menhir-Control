@@ -19,26 +19,80 @@
     <!-- Top nav on desktop, bottom tab bar on phones -->
     <nav class="nav" id="nav" aria-label="Menhirs"></nav>
     <div class="header-end">
-        <span class="tag osc-status" id="osc-status" title="OSC is not connected yet">OSC · off</span>
+        <span class="tag osc-status" id="osc-status">MQTT · off</span>
+        <button type="button" class="icon-btn" id="settings-open" aria-label="Connection settings" title="Connection settings"><span aria-hidden="true">⚙</span></button>
         <button type="button" class="icon-btn" data-theme-toggle><span aria-hidden="true">⚔</span></button>
     </div>
 </header>
 
 <main class="dash">
-    <!-- One page per monolith, built by js/app.js -->
+    <!-- One page per menhir, built by js/app.js -->
     <div class="pages" id="pages"></div>
 
     <details class="panel log-panel" id="log-panel">
         <summary class="log-head">
-            <span class="eyebrow">Outgoing OSC <span id="log-count"></span></span>
+            <span class="eyebrow">Outgoing messages <span id="log-count"></span></span>
             <button type="button" class="btn btn-secondary btn-sm" id="log-clear">Clear</button>
         </summary>
         <ol class="osc-log" id="osc-log" aria-live="off"></ol>
     </details>
 </main>
 
+<!-- Connection settings: saved in this browser only, override js/config.js -->
+<dialog class="panel settings" id="settings" aria-labelledby="settings-title">
+    <form method="dialog">
+        <h2 id="settings-title">Connection</h2>
+        <p class="settings-status" id="settings-status">Not connected yet</p>
+
+        <label class="field">
+            <span class="eyebrow">Send to</span>
+            <select name="transport">
+                <option value="mqtt">MQTT broker</option>
+                <option value="websocket">TouchDesigner directly (no broker)</option>
+            </select>
+        </label>
+
+        <div class="only-mqtt">
+            <label class="field">
+                <span class="eyebrow">Broker WebSocket address</span>
+                <input name="broker" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="ws://192.168.1.10:9001">
+            </label>
+            <div class="field-row">
+                <label class="field">
+                    <span class="eyebrow">Username</span>
+                    <input name="username" type="text" autocomplete="off" spellcheck="false" autocapitalize="off">
+                </label>
+                <label class="field">
+                    <span class="eyebrow">Password</span>
+                    <input name="password" type="password" autocomplete="off">
+                </label>
+            </div>
+            <label class="field">
+                <span class="eyebrow">Topic prefix</span>
+                <input name="prefix" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="menhir">
+            </label>
+        </div>
+
+        <label class="field only-ws">
+            <span class="eyebrow">TouchDesigner address</span>
+            <input name="wsurl" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="ws://localhost:9980">
+        </label>
+
+        <p class="settings-note">Saved in this browser only. The defaults for everyone are in <code>js/config.js</code>.</p>
+
+        <div class="settings-actions">
+            <button type="button" class="btn btn-secondary btn-sm" id="settings-reset">Use config.js</button>
+            <span class="spacer"></span>
+            <button type="button" class="btn btn-secondary btn-sm" id="settings-cancel">Cancel</button>
+            <button type="submit" class="btn btn-primary btn-sm">Save &amp; connect</button>
+        </div>
+    </form>
+</dialog>
+
+<script src="js/config.js"></script>
 <script src="js/theme-toggle.js"></script>
-<script src="js/osc.js"></script>
+<script src="js/mqtt-link.js"></script>
+<script src="js/ws-link.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

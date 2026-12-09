@@ -2,18 +2,18 @@
 
 Short version: [README](../README.md).
 
-A web dashboard that controls five menhirs in TouchDesigner. Each menhir has its own page with three faders: **LED**, **SCREEN** and **VOLUME**. It works on a computer, a tablet or a phone.
+A web dashboard that controls five menhirs in TouchDesigner. Each menhir has its own page with three faders: **LED**, **SCREEN** and **VOLUME**. It works on a computer, a tablet or a phone, and several dashboards can be open at once.
 
 ```
- Browser (dashboard)                         TouchDesigner
- ┌──────────────────────┐   WebSocket   ┌──────────────────────────────────┐
- │ Menhir 1 … 5         │  port 9980    │ menhir_OSC (Base COMP)           │
- │ LED / SCREEN / VOLUME├──────────────►│  Web Server DAT → table → CHOPs  │
- │ faders, 0 … 1        │  JSON, OSC-   │  5 outputs, one per menhir       │
- └──────────────────────┘  style addr.  └──────────────────────────────────┘
+ Dashboards (browser)              MQTT broker                TouchDesigner
+ ┌──────────────────────┐  MQTT    ┌──────────────┐  MQTT     ┌────────────────────────────┐
+ │ Menhir 1 … 5         │  over    │              │  tcp      │ menhir_OSC (Base COMP)     │
+ │ LED / SCREEN / VOLUME├─────────►│  retains the ├──────────►│  MQTT Client DAT → table   │
+ │ faders, 0 … 1        │◄─────────┤  last values │  1883     │  → CHOPs → 5 outputs       │
+ └──────────────────────┘ WebSocket└──────────────┘           └────────────────────────────┘
 ```
 
-A browser can't send UDP OSC, so the dashboard sends OSC-style messages over a WebSocket to a **Web Server DAT** inside TouchDesigner. Nothing else needs to be installed or run between the two.
+The dashboard publishes each fader to its own topic on your MQTT broker; TouchDesigner subscribes to them. Browsers can only reach a broker through its **WebSocket** listener, while TouchDesigner uses the normal MQTT port. Every dashboard also subscribes, so two phones stay in step, and a dashboard opened later picks up the current values from the broker.
 
 ---
 
@@ -22,35 +22,119 @@ A browser can't send UDP OSC, so the dashboard sends OSC-style messages over a W
 | Path | What it is |
 | --- | --- |
 | `index.html` | The dashboard page |
-| `js/app.js` | Pages, faders, navigation. **Settings are in `CONFIG` at the top** |
-| `js/osc.js` | WebSocket connection: sending, auto-reconnect, status |
+| `js/config.js` | **Show settings: broker address, login, topic prefix, names** |
+| `js/app.js` | Pages, faders, navigation, sync, ⚙ settings panel |
+| `js/mqtt-link.js` | MQTT 3.1.1 over WebSocket (built in, no library or internet needed) |
+| `js/ws-link.js` | Direct link to TouchDesigner without a broker, for testing |
 | `css/dashboard.css` | Dashboard components and the **five menhir colours** |
 | `css/core.css`, `css/theme-*.css`, `js/theme-toggle.js`, `assets/` | Shared style guide (two themes, switched with the ⚔ button) |
-| `menhir_OSC.tox` | **The receiving COMP, ready to drop into TouchDesigner** |
-| `touchdesigner/build_monolith_comp.py` | Script that builds the same COMP from scratch (to rebuild or change it) |
-| `serve.py`, `start-dashboard.bat` | Serves the dashboard locally |
+| `menhir_OSC.tox` | The receiving COMP, ready to drop into TouchDesigner |
+| `touchdesigner/build_monolith_comp.py` | Script that builds the same COMP from scratch |
+| `serve.py`, `start-dashboard.bat` | Serves the dashboard |
 
 ---
 
-## Quick start
+## Setup checklist (for the tech)
 
-Needs **TouchDesigner 2023 or newer** and **Python 3.7+** for the local server. Firefox, Chrome, Edge or Safari for the dashboard.
+### 1. Broker: open a WebSocket listener
 
-1. **Add the COMP to TouchDesigner.** Drag `menhir_OSC.tox` from the file explorer into your network. It appears as `menhir_OSC` and starts listening on port 9980 straight away.
+TouchDesigner connects with plain MQTT (usually port 1883). **Browsers can't**: the broker needs a WebSocket listener too. Most brokers have one; it may only need switching on.
 
-   **Or build it with the script**, for example after changing a setting. Open the Textport (`Alt+T`) and run, with the real path to this folder:
-   ```python
-   exec(open(r'C:\path\to\menhir-control\touchdesigner\build_monolith_comp.py', encoding='utf-8').read())
-   ```
-   The Textport prints `[menhir_OSC] built /project1/menhir_OSC`.
-   No `/project1` in your project? Paste the script into a Text DAT instead, then right-click it → **Run Script**. That builds the COMP next to the Text DAT.
+| Broker | Dashboard address |
+| --- | --- |
+| Mosquitto | `ws://<broker-ip>:9001` with the config below |
+| EMQX | `ws://<broker-ip>:8083/mqtt` (on by default) |
+| HiveMQ | `ws://<broker-ip>:8000/mqtt` (enable the WebSocket listener) |
+| RabbitMQ | `ws://<broker-ip>:15675/ws` (`rabbitmq_web_mqtt` plugin) |
 
-   Keep the COMP named `menhir_OSC`: the paths in this README use that name.
-2. **Start the dashboard.** Double-click `start-dashboard.bat`, or run `python serve.py`. It opens **http://localhost:8765** in the browser.
-3. **Check the connection.** The tag at the top right turns to **OSC · on**. Move a fader: the matching row changes in the `osc_values` table inside the COMP.
-4. **Connect the outputs** to your patch (see below), and save the `.toe`.
+Mosquitto (`mosquitto.conf`):
 
-The dashboard also works without a server: double-click `index.html`. It then connects to `ws://localhost:9980`.
+```conf
+listener 1883
+listener 9001
+protocol websockets
+
+allow_anonymous false
+password_file /etc/mosquitto/passwd
+acl_file /etc/mosquitto/acl
+```
+
+If the dashboard is served over **https**, the browser requires `wss://` (a TLS WebSocket listener with a certificate). Over plain `http`, `ws://` is fine.
+
+### 2. Broker: a user for the dashboard
+
+The dashboard's password sits in `js/config.js` or in the browser, so **anyone who can open the page can read it**. Give the dashboard its own user, limited to its topics. Mosquitto `acl` example:
+
+```conf
+user menhir-dashboard
+topic readwrite menhir/#
+
+user touchdesigner
+topic read menhir/#
+```
+
+### 3. Dashboard: fill in `js/config.js`
+
+```js
+transport: "mqtt",
+mqtt: {
+    url: "ws://192.168.1.10:9001",   // the broker's WebSocket address from step 1
+    username: "menhir-dashboard",
+    password: "…",
+    topicPrefix: "menhir",           // topics: menhir/<1-5>/<led|screen|volume>
+    retain: true,
+    qos: 0,
+    keepalive: 30,
+},
+```
+
+Then serve the folder: `start-dashboard.bat` / `python serve.py` on any computer on the show network, or copy the files to any web server (they're static). Open the page: the tag at the top right shows **MQTT · on**.
+
+### 4. TouchDesigner: the COMP
+
+1. Drag `menhir_OSC.tox` into the network, or build it with the script (see [Building the COMP](#building-the-comp)).
+2. Select `menhir_OSC`, open its parameters, page **Broker**:
+
+   | Parameter | Example |
+   | --- | --- |
+   | Broker address | `tcp://192.168.1.10:1883` (or `ssl://…:8883`) |
+   | Username / Password | the TouchDesigner user from step 2 |
+   | Topic prefix | `menhir`, the same as `topicPrefix` in `config.js` |
+   | MQTT on | on |
+   | Direct WebSocket | on/off: the no-broker test link on port 9980 |
+
+   Changing them reconnects straight away. `menhir_OSC/mqtt_status` shows the last event, for example `21:14:34  connected, subscribed to menhir/+/+`.
+3. Move a fader: the matching row changes in `menhir_OSC/osc_values`, and the outputs follow.
+
+### 5. Test from the show network
+
+Open the dashboard on a phone and on a computer at the same time: moving a fader on one moves it on the other. That proves the broker path both ways.
+
+---
+
+## Topics and messages
+
+| Topic | Payload |
+| --- | --- |
+| `menhir/<1-5>/led` | value as text, 0–1, 3 decimals: `0.523` |
+| `menhir/<1-5>/screen` | same |
+| `menhir/<1-5>/volume` | same |
+
+- Published with **retain** (setting `retain`), so the broker always holds the latest value of all 15 topics. QoS 0 by default (`qos: 1` is supported).
+- At most ~60 messages a second per fader while it moves, always ending on the final value.
+- **On connect**, the dashboard subscribes to `menhir/+/+` and takes the values the broker holds. Any topic the broker has no value for yet is published from the dashboard, so the broker starts complete.
+- Values from other dashboards move the faders here. A fader you are holding isn't moved under your finger.
+- If the connection drops, the dashboard reconnects on its own (0.5 s, growing to 10 s) and syncs again.
+- Anything else on the network can publish to the same topics (a lighting desk, a script); TouchDesigner and every dashboard will follow. TouchDesigner also accepts `{"value": 0.5}` as a payload.
+
+---
+
+## Changing settings without editing files
+
+`js/config.js` holds the defaults for everyone. On a single device you can override them:
+
+- **⚙ button** (top right): broker address, username, password, topic prefix, or the direct TouchDesigner link. **Save & connect** stores them in that browser only; **Use config.js** removes them. The ⚙ button is underlined while saved settings are in use. The panel's first line shows the connection state or the reason it failed (wrong password, unreachable, refused subscription).
+- **Page address:** `?broker=ws://10.0.0.5:9001`, `?user=…`, `?prefix=…`. Handy for bookmarks. The password can't be put in the address.
 
 ---
 
@@ -59,30 +143,33 @@ The dashboard also works without a server: double-click `index.html`. It then co
 - **Pages:** tabs M01–M05 (bottom bar on phones), keys `1`–`5`, `←` `→`, or swipe sideways on a phone or tablet.
 - **Faders:** 0 to 1. While you hold one, its box lights up in the page colour. Double-click (or double-tap) a fader to set it back to 0. **Reset** sets the whole page to 0.
 - **Tab dots:** a dot on a tab means that menhir has at least one value above 0.
-- **Values are kept in the browser** (localStorage) and restored on reload. When the connection opens, all 15 values are sent, so TouchDesigner always matches the faders.
-- **Outgoing OSC** (bottom of the page): the last 50 messages. Greyed lines marked "not sent" were made while disconnected.
+- **Values are kept in the browser** too, so a dashboard that reconnects to an empty broker (after a broker restart) restores them.
+- **Outgoing messages** (bottom of the page): the last 50 topics and values sent. Greyed lines marked "not sent" were made while disconnected.
 - **⚔ button:** switches between the classic (light) and medieval (dark) themes.
 
 ---
 
 ## TouchDesigner
 
-### What the script builds
-
-`menhir_OSC` (Base COMP), rebuilt with the same name and path each time the script runs, so existing references keep working:
+### What the COMP contains
 
 ```
-webserver1 (Web Server DAT, port 9980)  ← the dashboard connects here
-  └ webserver1_callbacks  parses each message into
+mqttclient1 (MQTT Client DAT)            ← subscribes to <prefix>/+/+ on the broker
+  └ mqttclient1_callbacks  parses each message
+webserver1 (Web Server DAT, port 9980)   ← direct link, no broker (testing)
+  └ webserver1_callbacks
+both write into
 osc_values (Table DAT)       one row per parameter: monolith_2_param3  0.52
   → values (DAT to CHOP)     15 channels
   → all_values (Null CHOP)
   → select_mN → lag_mN → monolithN (Null CHOP) → outN     for N = 1 … 5
-clients (Table DAT)          dashboards currently connected
+mqtt_status (Text DAT)       last broker event
+broker_settings (Parameter Execute DAT)  reconnects when the Broker page changes
+clients (Table DAT)          dashboards connected directly
 menhir_colors (Table DAT)    each menhir's colour: r g b (0–1) and hex
 ```
 
-`lag_mN` smooths changes over 0.05 s; set `LAG_SECONDS = 0` in the script to turn it off.
+Inside TouchDesigner the names stay `monolith…` / `param1–3`, so references made before the switch to MQTT keep working. `lag_mN` smooths changes over 0.05 s; set `LAG_SECONDS = 0` in the script to turn it off.
 
 ### Outputs
 
@@ -96,11 +183,11 @@ The COMP has **5 CHOP outputs**, one per menhir. Each output's chain is coloured
 | 4 | `monolith4` | Menhir 4 | blue | `#3494C3` | 0.2058  0.5786  0.765 |
 | 5 | `monolith5` | Menhir 5 | violet | `#8729B6` | 0.5298  0.1614  0.714 |
 
-| Channel | Dashboard fader |
-| --- | --- |
-| `param1` | LED |
-| `param2` | SCREEN |
-| `param3` | VOLUME |
+| Channel | Dashboard fader | MQTT topic word |
+| --- | --- | --- |
+| `param1` | LED | `led` |
+| `param2` | SCREEN | `screen` |
+| `param3` | VOLUME | `volume` |
 
 The colours come from TouchDesigner's operator colour palette (`Config/opColorPalette.def` in the install folder), so they can be picked as node colours too.
 
@@ -113,82 +200,86 @@ The colours come from TouchDesigner's operator colour palette (`Config/opColorPa
   ```
 - **Colours in visuals:** `op('menhir_OSC/menhir_colors')['monolith4', 'hex']`, or the `r` `g` `b` columns.
 
-### Saving a .tox
+### Building the COMP
 
-`menhir_OSC.tox` in this repo was built with the script. To make a new one after changes, right-click the COMP → **Save Component .tox**. Or set `TOX_PATH` near the top of the script and run it again: it saves the `.tox` as well.
+Open the Textport (`Alt+T`) and run, with the real path to this folder:
 
-The repo's `.tox` holds one unused extra DAT, `webserver1_callbacks1` (a default template TouchDesigner adds to a new Web Server DAT). It does nothing; the current script reuses that DAT, so new builds don't have it.
-
----
-
-## Messages
-
-Each fader move sends one WebSocket **text** message, at most once per screen frame per fader:
-
-```json
-{"address": "/monolith/2/param3", "args": [0.52]}
+```python
+exec(open(r'C:\path\to\menhir-control\touchdesigner\build_monolith_comp.py', encoding='utf-8').read())
 ```
 
-- Address `/monolith/<1-5>/param<1-3>` (menhir number, parameter number); value 0.0–1.0, sent with 3 decimals.
-- On connect, all 15 current values are sent.
-- If the connection drops, the dashboard retries on its own (0.5 s, growing to 5 s). TouchDesigner can start before or after the page.
-- Anything that speaks this format can replace the TouchDesigner side, for example a bridge to real UDP OSC.
+It builds `/project1/menhir_OSC` and prints what it set up. No `/project1`? Paste the script into a Text DAT and right-click it → **Run Script**: it builds next to the Text DAT. Running it again rebuilds the COMP with the same name and path, so references keep working.
+
+The settings at the top of the script (`BROKER`, `USERNAME`, `PASSWORD`, `TOPIC_PREFIX`) only pre-fill the **Broker** page; leave them empty and fill the page in TouchDesigner instead if you'd rather not keep a password in the file.
+
+To update `menhir_OSC.tox`, right-click the COMP → **Save Component .tox**, or set `TOX_PATH` in the script and run it again. Clear the Broker page's password before saving a `.tox` you'll share.
 
 ---
 
-## Network setups
+## Without a broker (testing on one computer)
 
-| Setup | How |
-| --- | --- |
-| Dashboard and TouchDesigner on the **same computer** | Nothing to do. Works on any network, eduroam included. |
-| **Phone or tablet** as the controller | Same network as the TouchDesigner computer. Open the "other devices" address that `serve.py` prints, for example `http://192.168.1.20:8765`. The page connects back to that same computer on port 9980. |
-| TouchDesigner on a **different computer** from the server | Add `?ws=` to the page address: `http://localhost:8765/?ws=ws://192.168.1.30:9980` |
+Set `transport: "websocket"` in `js/config.js`, pick **TouchDesigner directly** in the ⚙ panel, or open `http://localhost:8765/?ws=ws://localhost:9980`. The dashboard then talks straight to the COMP's Web Server DAT on port 9980 (tag **WS · on**), sending JSON text: `{"address": "/monolith/2/param3", "args": [0.52]}`. No sync between dashboards in this mode.
 
-For other devices, the TouchDesigner computer must accept connections on **8765** (dashboard) and **9980** (TouchDesigner). On Windows, run this in an **administrator** PowerShell:
+---
+
+## Network
+
+| Port | Where | For |
+| --- | --- | --- |
+| 8765 | computer running `serve.py` | the dashboard page |
+| broker WebSocket port (e.g. 9001) | broker | dashboards |
+| 1883 (or 8883 with TLS) | broker | TouchDesigner |
+| 9980 | TouchDesigner computer | direct link only |
+
+On Windows, open a port with an **administrator** PowerShell, for example for `serve.py`:
 
 ```powershell
-New-NetFirewallRule -DisplayName "Menhir dashboard" -Direction Inbound -Protocol TCP -LocalPort 8765,9980 -Action Allow -Profile Private
+New-NetFirewallRule -DisplayName "Menhir dashboard" -Direction Inbound -Protocol TCP -LocalPort 8765 -Action Allow -Profile Private
 ```
 
-Use `-Profile Any` if Windows lists the network as *Public*. Remove the rule afterwards with `Remove-NetFirewallRule -DisplayName "Menhir dashboard"`.
+Use `-Profile Any` if Windows lists the network as *Public*.
 
-**School, venue and public Wi-Fi (eduroam and similar) usually block devices from reaching each other**, whatever the firewall says. For a show, use a dedicated router, or a phone hotspot that both devices join.
+**School, venue and public Wi-Fi (eduroam and similar) usually block devices from reaching each other.** Put the broker, the TouchDesigner computer and the phones on the show network or a dedicated router.
 
 ---
 
 ## Customizing
 
-All dashboard settings are in `CONFIG` at the top of `js/app.js`:
+| What | Where |
+| --- | --- |
+| Broker, login, topic prefix, retain, QoS | `js/config.js` → `mqtt` (and the COMP's Broker page) |
+| Page title word, fader labels | `js/config.js` → `name`, `params[].label` |
+| Topic words | `js/config.js` → `params[].key` **and** `PARAM_KEYS` in the script |
+| Number of menhirs | `js/config.js` → `menhirs` **and** `MONOLITHS` in the script |
+| Fader range, Reset value | `CONFIG` at the top of `js/app.js` |
+| Page colours | `[data-page]` rules at the top of `css/dashboard.css` **and** `PAGE_COLORS` in the script |
 
-| Setting | Default | |
-| --- | --- | --- |
-| `name` | `"Menhir"` | Page titles |
-| `paramLabels` | `["LED", "Screen", "Volume"]` | Fader labels (shown in capitals) |
-| `monoliths`, `params` | `5`, `3` | Number of pages and faders per page |
-| `min`, `max`, `step`, `default` | `0`, `1`, `0.001`, `0` | Fader range; `default` is the Reset value |
-| `address` | `/monolith/m/param p` | OSC-style address pattern |
-| `wsUrl` | same host, port 9980 | TouchDesigner address; `?ws=` overrides it |
-
-**Keep the two sides in step.** If you change the number of menhirs or parameters, the colours, or the address pattern, change these in `touchdesigner/build_monolith_comp.py` as well, then run it again:
-
-- colours: the `[data-page]` rules at the top of `css/dashboard.css`, and `PAGE_COLORS` in the script;
-- counts: `MONOLITHS` and `PARAMS` in the script;
-- labels: `PARAM_LABELS` in the script;
-- port: `wsUrl` in `js/app.js`, and `PORT` in the script.
+After changing the script, run it again in TouchDesigner.
 
 ---
 
 ## Troubleshooting
 
+Open the ⚙ panel: its first line says what the connection is doing.
+
 | Symptom | Check |
 | --- | --- |
-| Tag stays **OSC · off** | Is `menhir_OSC/webserver1` **Active**, on port 9980? Is another operator or program using 9980? Only one can. |
-| Page loads on the computer but not on a phone | The firewall rule above, both devices on the same network, and no client isolation on the Wi-Fi. `localhost` on a phone means the phone itself, so it never works there. |
-| Changes to the files don't show | Reload without cache with **Ctrl+Shift+R**. `serve.py` disables caching, but other servers may not. |
+| "cannot reach ws://…" | Is that the broker's **WebSocket** port (not 1883)? Does the address need a path such as `/mqtt`? Firewall on the broker? |
+| "no answer from broker" | The address answers WebSocket but not MQTT: usually the wrong port or path. |
+| "wrong username or password" / "not authorised" | The broker user; check its ACL allows `menhir/#`. |
+| "not allowed to subscribe" | The ACL lets the dashboard publish but not read: dashboards won't sync, TouchDesigner still works. |
+| Works on `http://` but not `https://` | Browsers block `ws://` from https pages: use the broker's `wss://` listener. |
+| Dashboard on, TouchDesigner doesn't move | `menhir_OSC/mqtt_status`; Broker page address uses `tcp://` and port 1883; same topic prefix on both sides. Watch the topics with `mosquitto_sub -h <broker> -t 'menhir/#' -v`. |
 | Values move in `osc_values` but not in the patch | Look at the `monolithN` Null CHOPs. Your references must point inside `menhir_OSC`. |
-| The Textport script stops with an error | Paste the error into your notes or an issue. Running the script again is safe: it rebuilds the COMP. |
+| Changes to the files don't show | Reload without cache with **Ctrl+Shift+R**. |
 
-**Status:** the dashboard was tested in Chrome and Firefox 161, on desktop and at a 360 × 800 phone size, including the WebSocket messages against a stand-in receiver. `menhir_OSC.tox` was built by running the script in TouchDesigner; its contents (colours, labels, callbacks, active Web Server DAT) were checked with `toeexpand`. Test the full link (dashboard → TouchDesigner) once on the show machine before the show.
+---
+
+## Status
+
+- **Dashboard (MQTT):** tested in the in-app Chrome browser against a stand-in MQTT-over-WebSocket broker: publish with retain, two dashboards syncing each other, retained values loaded by a fresh dashboard, username/password accepted and refused, broker restart with automatic reconnect and resync, and the ⚙ panel on desktop and at 360 × 800. **Not yet tested against a real broker** (Mosquitto, EMQX…): do that first on the show network.
+- **TouchDesigner (MQTT):** the generated callback code was tested in Python with stand-in TouchDesigner objects (topic parsing, bad topics and payloads ignored, reconnect on settings change). The script hasn't been run in TouchDesigner since MQTT was added, and `menhir_OSC.tox` in the repo is the earlier WebSocket-only build until it is re-saved from the new script.
+- **Direct WebSocket mode:** same message format as before, checked against a stand-in receiver.
 
 ---
 

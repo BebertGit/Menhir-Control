@@ -409,6 +409,53 @@ html.theme-medieval .channel.is-active .fader::-moz-range-thumb { background: va
 .osc-log .unsent { opacity: 0.55; }
 .osc-log:empty::before { content: "Move a fader to see messages."; color: var(--color-text-muted); }
 
+/* ---------- Connection settings (⚙) ---------- */
+#settings-open.has-override { box-shadow: inset 0 -3px 0 var(--page-color); }   /* saved settings in use */
+
+.settings {
+    width: min(480px, calc(100vw - 2 * var(--space-3)));
+    max-height: calc(100dvh - 2 * var(--space-3));
+    overflow: auto;
+    margin: auto;
+    padding: var(--space-4);
+    color: var(--color-text);
+    border: 1px solid var(--color-border-strong);
+    border-top: 4px solid var(--page-color);
+}
+html:not(.theme-medieval) .settings { background-color: var(--color-bg); }
+html.theme-medieval .settings { background-color: var(--panel); }
+.settings::backdrop { background: rgba(0, 0, 0, 0.55); }
+
+.settings h2 { font-size: var(--text-h3, 1.4rem); margin: 0; }
+.settings-status { margin: var(--space-1) 0 var(--space-3); font-size: var(--text-xs); color: var(--color-text-soft); }
+.settings-note { margin: var(--space-3) 0 0; font-size: var(--text-xs); color: var(--color-text-muted); }
+
+.field { display: flex; flex-direction: column; gap: var(--space-1); margin-top: var(--space-3); min-width: 0; }
+.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+.field input, .field select {
+    width: 100%;
+    min-height: 44px;
+    padding: 0 var(--space-2);
+    font: inherit;
+    font-family: monospace;
+    color: var(--color-text);
+    background: var(--color-bg-alt);
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-sm);
+}
+.field select { font-family: var(--font-ui); }
+.field input:focus-visible, .field select:focus-visible { outline: 2px solid var(--page-color); outline-offset: 1px; }
+
+.settings[data-transport="mqtt"] .only-ws,
+.settings[data-transport="websocket"] .only-mqtt { display: none; }
+
+.settings-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-4); }
+.settings-actions .spacer { flex: 1; }
+
+@media (max-width: 420px) {
+    .field-row { grid-template-columns: 1fr; gap: 0; }
+}
+
 /* ---------- Tablet ---------- */
 @media (max-width: 1024px) {
     :root { --gutter: 4%; }

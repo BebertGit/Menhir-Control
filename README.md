@@ -1,14 +1,20 @@
 # Menhir Control
 
-Web dashboard that controls five menhirs in TouchDesigner. One page per menhir, three faders each: **LED**, **SCREEN**, **VOLUME** (0–1). Works on a computer, tablet or phone.
+Web dashboard that controls five menhirs in TouchDesigner over **MQTT**. One page per menhir, three faders each: **LED**, **SCREEN**, **VOLUME** (0–1). Works on a computer, tablet or phone; several dashboards stay in sync.
 
-The browser sends OSC-style messages over a WebSocket to a Web Server DAT inside TouchDesigner (port 9980). Nothing to install in between.
+```
+dashboards ──MQTT over WebSocket──► your broker ──MQTT (tcp 1883)──► TouchDesigner (menhir_OSC)
+```
 
-## Quick start
+## Setup
 
-1. **TouchDesigner:** drag [`menhir_OSC.tox`](menhir_OSC.tox) into your network.
-2. **Dashboard:** double-click [`start-dashboard.bat`](start-dashboard.bat) (or run `python serve.py`). It opens http://localhost:8765.
-3. The tag at the top right shows **OSC · on**. Move a fader and wire the COMP's outputs into your patch.
+1. **Broker:** enable its WebSocket listener (Mosquitto: `listener 9001` + `protocol websockets`) and create a user for the dashboard, limited to `menhir/#`.
+2. **Dashboard:** put the broker's WebSocket address and login in [`js/config.js`](js/config.js), then serve the folder: double-click [`start-dashboard.bat`](start-dashboard.bat) (or `python serve.py`) and open http://localhost:8765. The tag at the top right shows **MQTT · on**. Settings can also be changed per device with the ⚙ button.
+3. **TouchDesigner:** add the COMP (drag [`menhir_OSC.tox`](menhir_OSC.tox), or run [`touchdesigner/build_monolith_comp.py`](touchdesigner/build_monolith_comp.py)), then fill in its **Broker** parameter page: `tcp://<broker-ip>:1883`, login, topic prefix `menhir`.
+
+## Topics
+
+`menhir/<1-5>/led`, `menhir/<1-5>/screen`, `menhir/<1-5>/volume`. Payload: the value as text, `0.523`. Published with retain.
 
 ## Outputs
 
@@ -30,11 +36,12 @@ op('menhir_OSC/monolith2')['param3']   # Menhir 2 VOLUME
 
 | Path | |
 | --- | --- |
-| `index.html`, `js/`, `css/`, `assets/` | Dashboard (settings in `CONFIG` at the top of `js/app.js`) |
+| `js/config.js` | **Show settings**: broker, login, topics, names |
+| `index.html`, `js/`, `css/`, `assets/` | Dashboard (no library, no build step) |
 | `menhir_OSC.tox` | Receiving COMP for TouchDesigner |
 | `touchdesigner/build_monolith_comp.py` | Script that rebuilds the COMP |
 | `serve.py`, `start-dashboard.bat` | Local server |
 
-**Full guide:** [docs/GUIDE.md](docs/GUIDE.md): message format, phone/tablet setup and firewall, customizing, troubleshooting.
+**Full guide:** [docs/GUIDE.md](docs/GUIDE.md): setup checklist, broker examples, testing without a broker, customizing, troubleshooting.
 
-Requires TouchDesigner 2023+, Python 3.7+ and a current browser.
+Requires an MQTT broker with a WebSocket listener, TouchDesigner 2023+, Python 3.7+ (for `serve.py`) and a current browser.
